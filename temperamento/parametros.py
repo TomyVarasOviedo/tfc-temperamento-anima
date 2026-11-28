@@ -19,7 +19,13 @@ from typing import Mapping
 
 import numpy as np
 
+from anima_spine.predictions import ContratoError
+from anima_spine.spine import SEMILLA as SEMILLA_BASE
+
 RASGOS: tuple[str, ...] = ("E", "A", "C", "N", "O")
+
+# Único valor de la columna ``dominio`` (MODEL.md §3.1).
+DOMINIO: str = "temperamento"
 
 NOMBRES: dict[str, str] = {
     "E": "Extraversión",
@@ -88,14 +94,19 @@ RP: np.ndarray = np.array(
     dtype=float,
 )
 
-NIVELES: tuple[str, ...] = ("base", "ldsc", "pgi", "nulo")
+# Escenarios de señal de MODEL.md §3.4. El control nulo no es un escenario:
+# es la tabla permutada de §6.4.
+ESCENARIOS: tuple[str, ...] = ("base", "ldsc", "pgi")
 
-# Índice estable de cada nivel. Entra en la semilla: no cambiar sin subir
-# la versión de los resultados.
-INDICE_NIVEL: dict[str, int] = {"base": 0, "ldsc": 1, "pgi": 2, "nulo": 3}
+# Margen del criterio de equivalencia (MODEL.md §14).
+DELTA: float = 0.0225
+ESCENARIO_EQUIVALENCIA: str = "ldsc"
 
-# Semilla raíz del módulo. La cohorte conserva sus propias semillas.
-SEMILLA_TEMPERAMENTO: int = 20261109
+# Bootstrap pareado de compare.py (MODEL.md §9).
+N_BOOTSTRAP: int = 2000
+SEMILLA_BOOTSTRAP: int = 0
+COLAS_BOOTSTRAP: int = 1
+ALPHA_BOOTSTRAP: float = 0.05
 
 # Partición usada para ajustar. Las otras dos no participan de ningún ajuste.
 PARTICION_ENTRENAMIENTO: str = "entrenamiento"
@@ -115,49 +126,56 @@ def vector(valores: Mapping[str, float]) -> np.ndarray:
 
     Returns:
         Array de forma ``(5,)`` en el orden ``E, A, C, N, O``.
+
+    Raises:
+        ContratoError: si falta algún rasgo en el diccionario.
     """
     faltan = set(RASGOS) - set(valores)
     if faltan:
-        raise ValueError(f"faltan rasgos en el diccionario: {sorted(faltan)}")
+        raise ContratoError(f"faltan rasgos en el diccionario: {sorted(faltan)}")
     return np.array([valores[rasgo] for rasgo in RASGOS], dtype=float)
 
 
-def h2_observada(nivel: str) -> np.ndarray:
-    """Devuelve la h² observada del nivel, en el orden canónico.
+def h2_observada(escenario: str) -> np.ndarray:
+    """Devuelve la h² observada del escenario, en el orden canónico.
 
     En ``base`` se calcula como ``ALPHA * H2_LATENTE_BASE``; en ``ldsc`` y
-    ``pgi`` se usan los valores publicados; ``nulo`` usa la misma h² que
-    ``base`` porque el control se construye permutando el genotipo.
+    ``pgi`` se usan los valores publicados.
 
     Args:
-        nivel: uno de ``NIVELES``.
+        escenario: uno de ``ESCENARIOS``.
 
     Returns:
         Array de forma ``(5,)`` con la h² observada de cada rasgo.
 
     Raises:
-        ValueError: si el nivel no existe.
+        ContratoError: si el escenario no existe.
     """
-    if nivel not in NIVELES:
-        raise ValueError(f"nivel desconocido: {nivel!r}; se esperaba uno de {NIVELES}")
+    if escenario not in ESCENARIOS:
+        raise ContratoError(
+            f"escenario desconocido: {escenario!r}; se esperaba uno de {ESCENARIOS}"
+        )
     alpha = vector(ALPHA)
-    if nivel in ("base", "nulo"):
+    if escenario == "base":
         return alpha * vector(H2_LATENTE_BASE)
-    if nivel == "ldsc":
+    if escenario == "ldsc":
         return vector(H2_OBSERVADA_LDSC)
     return vector(H2_OBSERVADA_PGI)
 
 
-def h2_latente(nivel: str) -> np.ndarray:
-    """Convierte la h² observada del nivel a h² latente.
+def h2_latente(escenario: str) -> np.ndarray:
+    """Convierte la h² observada del escenario a h² latente.
 
     La corrección es ``h2_latente = h2_observada / alpha`` y deshace la
     atenuación por el error de medición del IPIP-NEO-120.
 
     Args:
-        nivel: uno de ``NIVELES``.
+        escenario: uno de ``ESCENARIOS``.
 
     Returns:
         Array de forma ``(5,)`` con la h² latente de cada rasgo.
+
+    Raises:
+        ContratoError: si el escenario no existe.
     """
-    return h2_observada(nivel) / vector(ALPHA)
+    return h2_observada(escenario) / vector(ALPHA)

@@ -1,6 +1,6 @@
 """Modelos de predicción de Temperamento, sin calibración.
 
-Incluye el modelo con genotipo y las dos líneas base de la sección 5 de
+Incluye el modelo con genotipo y las dos líneas base de la sección 6 de
 ``MODEL.md``. Todos los ajustes reciben únicamente datos de entrenamiento:
 la partición de calibración y la de prueba no participan.
 
@@ -14,6 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+
+from anima_spine.predictions import ContratoError
 
 from . import parametros
 
@@ -93,16 +95,16 @@ def ajustar_genotipo(y: np.ndarray, g: np.ndarray) -> AjusteGenotipo:
         ``AjusteGenotipo`` con pendiente, intercepto y ``sigma``.
 
     Raises:
-        ValueError: si los vectores no tienen el mismo largo, tienen menos de
+        ContratoError: si los vectores no tienen el mismo largo, tienen menos de
             tres observaciones o contienen valores no finitos.
     """
     y = _vector(y, "y")
     g = _vector(g, "g")
     if y.shape != g.shape:
-        raise ValueError(f"y y g deben tener el mismo largo: {y.shape} != {g.shape}")
+        raise ContratoError(f"y y g deben tener el mismo largo: {y.shape} != {g.shape}")
     n = len(y)
     if n <= parametros.DDOF_GENOTIPO:
-        raise ValueError(f"hacen falta más de {parametros.DDOF_GENOTIPO} observaciones")
+        raise ContratoError(f"hacen falta más de {parametros.DDOF_GENOTIPO} observaciones")
 
     diseno = np.column_stack([np.ones(n), g])
     coeficientes, *_ = np.linalg.lstsq(diseno, y, rcond=None)
@@ -126,11 +128,11 @@ def ajustar_solo_intercepto(y: np.ndarray) -> AjusteMedia:
         ``AjusteMedia`` con la media y el desvío de entrenamiento.
 
     Raises:
-        ValueError: si hay menos de dos observaciones o valores no finitos.
+        ContratoError: si hay menos de dos observaciones o valores no finitos.
     """
     y = _vector(y, "y")
     if len(y) <= parametros.DDOF_MEDIA:
-        raise ValueError(f"hacen falta más de {parametros.DDOF_MEDIA} observaciones")
+        raise ContratoError(f"hacen falta más de {parametros.DDOF_MEDIA} observaciones")
     return AjusteMedia(
         mu=float(np.mean(y)),
         sigma=float(np.std(y, ddof=parametros.DDOF_MEDIA)),
@@ -161,7 +163,7 @@ def ajustar_ancestria_sexo_edad(
         ``AjusteLineal`` con los coeficientes y ``sigma``.
 
     Raises:
-        ValueError: si los largos no coinciden, faltan observaciones o hay
+        ContratoError: si los largos no coinciden, faltan observaciones o hay
             subpoblaciones no declaradas.
     """
     y = _vector(y, "y")
@@ -169,9 +171,9 @@ def ajustar_ancestria_sexo_edad(
         categorias = tuple(sorted(set(str(v) for v in subpoblacion)))
     diseno = diseno_ancestria(sexo, edad, subpoblacion, categorias)
     if len(y) != diseno.shape[0]:
-        raise ValueError(f"y tiene {len(y)} filas y el diseño {diseno.shape[0]}")
+        raise ContratoError(f"y tiene {len(y)} filas y el diseño {diseno.shape[0]}")
     if len(y) <= diseno.shape[1]:
-        raise ValueError("hacen falta más observaciones que coeficientes")
+        raise ContratoError("hacen falta más observaciones que coeficientes")
 
     coeficientes, *_ = np.linalg.lstsq(diseno, y, rcond=None)
     residuos = y - diseno @ coeficientes
@@ -205,7 +207,7 @@ def diseno_ancestria(
         Matriz de diseño, forma ``(n, 3 + len(categorias) - 1)``.
 
     Raises:
-        ValueError: si los largos no coinciden o aparece una subpoblación
+        ContratoError: si los largos no coinciden o aparece una subpoblación
             desconocida.
     """
     sexo = _vector(sexo, "sexo")
@@ -213,16 +215,16 @@ def diseno_ancestria(
     subpoblacion = np.asarray(subpoblacion, dtype=object)
     n = len(sexo)
     if len(edad) != n or len(subpoblacion) != n:
-        raise ValueError("sexo, edad y subpoblacion deben tener el mismo largo")
+        raise ContratoError("sexo, edad y subpoblacion deben tener el mismo largo")
     if not np.all(np.isfinite(edad)):
-        raise ValueError("edad contiene valores no finitos")
+        raise ContratoError("edad contiene valores no finitos")
 
     categorias = tuple(categorias)
     if not categorias:
-        raise ValueError("categorias no puede estar vacío")
+        raise ContratoError("categorias no puede estar vacío")
     desconocidas = set(str(v) for v in subpoblacion) - set(categorias)
     if desconocidas:
-        raise ValueError(f"subpoblaciones no declaradas: {sorted(desconocidas)}")
+        raise ContratoError(f"subpoblaciones no declaradas: {sorted(desconocidas)}")
 
     columnas = [np.ones(n), sexo, edad]
     for categoria in categorias[1:]:
@@ -234,7 +236,7 @@ def _vector(valor: np.ndarray, nombre: str) -> np.ndarray:
     """Valida y devuelve un vector numérico de una dimensión."""
     arr = np.asarray(valor, dtype=float)
     if arr.ndim != 1:
-        raise ValueError(f"{nombre} debe ser un vector de una dimensión")
+        raise ContratoError(f"{nombre} debe ser un vector de una dimensión")
     if not np.all(np.isfinite(arr)):
-        raise ValueError(f"{nombre} contiene valores no finitos")
+        raise ContratoError(f"{nombre} contiene valores no finitos")
     return arr

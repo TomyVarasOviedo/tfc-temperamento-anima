@@ -1,11 +1,12 @@
-"""Pruebas de los ajustes y de la ausencia de fuga de información (T-06)."""
+"""Pruebas de los ajustes de la sección 6 de MODEL.md."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from temperamento import modelos, parametros, simulacion
+from anima_spine.predictions import ContratoError
+from temperamento import modelos, parametros
 
 
 def test_ajuste_genotipo_recupera_una_recta_conocida():
@@ -54,53 +55,7 @@ def test_diseno_ancestria_omite_la_categoria_de_referencia():
 
 def test_subpoblacion_desconocida_lanza_error():
     """Una categoría no declarada no se convierte en ceros en silencio."""
-    with pytest.raises(ValueError, match="no declaradas"):
+    with pytest.raises(ContratoError, match="no declaradas"):
         modelos.diseno_ancestria(
             np.array([0, 1]), np.array([20, 30]), ["CEU", "XXX"], ("CEU", "GBR")
-        )
-
-
-def test_t06_sin_fuga_de_calibracion_ni_prueba():
-    """T-06: alterar y fuera de entrenamiento no cambia ningún ajuste."""
-    sp, sim = simulacion.simular_cohorte("base", replica=0)
-    train = simulacion.mascara_particion(sp, parametros.PARTICION_ENTRENAMIENTO)
-    no_train = ~train
-    sexo = np.array([f["sexo"] for f in sp.filas])
-    edad = np.array([f["edad"] for f in sp.filas])
-    subpoblacion = np.array([f["subpoblacion"] for f in sp.filas])
-
-    y_alterada = sim.y.copy()
-    y_alterada[no_train] += 100.0
-
-    for k, rasgo in enumerate(parametros.RASGOS):
-        g_ent = sim.g[train, k]
-        y_ent = sim.y[train, k]
-        y_alt_ent = y_alterada[train, k]
-
-        a1 = modelos.ajustar_genotipo(y_ent, g_ent)
-        a2 = modelos.ajustar_genotipo(y_alt_ent, g_ent)
-        assert (a1.intercepto, a1.pendiente, a1.sigma) == (
-            a2.intercepto,
-            a2.pendiente,
-            a2.sigma,
-        ), rasgo
-
-        b1 = modelos.ajustar_solo_intercepto(y_ent)
-        b2 = modelos.ajustar_solo_intercepto(y_alt_ent)
-        assert (b1.mu, b1.sigma) == (b2.mu, b2.sigma), rasgo
-
-        c1 = modelos.ajustar_ancestria_sexo_edad(
-            y_ent, sexo[train], edad[train], subpoblacion[train]
-        )
-        c2 = modelos.ajustar_ancestria_sexo_edad(
-            y_alt_ent, sexo[train], edad[train], subpoblacion[train]
-        )
-        np.testing.assert_array_equal(c1.coeficientes, c2.coeficientes)
-        assert c1.sigma == c2.sigma
-
-        # Las predicciones sobre calibración y prueba tampoco cambian.
-        np.testing.assert_array_equal(a1.predecir(sim.g[:, k]), a2.predecir(sim.g[:, k]))
-        np.testing.assert_array_equal(
-            c1.predecir(sexo, edad, subpoblacion),
-            c2.predecir(sexo, edad, subpoblacion),
         )

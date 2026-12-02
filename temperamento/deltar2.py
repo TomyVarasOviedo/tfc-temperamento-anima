@@ -32,6 +32,14 @@ _COLUMNAS: tuple[str, ...] = (
 def calcular(replicas: int | None = None, ruta=parametros.COHORTE) -> pd.DataFrame:
     """Calcula el ΔR² de los tres escenarios y de la tabla permutada.
 
+    En el escenario de equivalencia, ``limite_superior`` es el percentil 95
+    del bootstrap del ΔR² parcial de cada rasgo. La bandera
+    ``pasa_equivalencia`` es la decisión del promedio del dominio: se
+    remuestrean personas de forma pareada para los cinco rasgos, se promedia
+    el ΔR² parcial en cada remuestreo y se compara su percentil 95 con
+    ``DELTA`` (MODEL.md §14.2). La bandera se repite en las cinco filas del
+    dominio.
+
     Args:
         replicas: cantidad de réplicas. Por defecto, ``P.REPLICAS``.
         ruta: ruta del CSV de la cohorte.
@@ -48,18 +56,19 @@ def calcular(replicas: int | None = None, ruta=parametros.COHORTE) -> pd.DataFra
             semilla = parametros.SEMILLA_BASE + replica
             df = tabla.construir_tabla(escenario, replica, ruta=ruta)
             tabla.validar_tabla(df)
-            for rasgo in parametros.RASGOS:
-                for linea_base in P.LINEAS_BASE:
-                    y, mu, mu_base = _datos_prueba(df, rasgo, linea_base)
+            for linea_base in P.LINEAS_BASE:
+                datos = {
+                    rasgo: _datos_prueba(df, rasgo, linea_base)
+                    for rasgo in parametros.RASGOS
+                }
+                limites: dict[str, float] = {}
+                decision: bool | None = None
+                if escenario == parametros.ESCENARIO_EQUIVALENCIA:
+                    limites, limite_dominio = _bootstrap_dominio(datos)
+                    decision = bool(limite_dominio < parametros.DELTA)
+                for rasgo in parametros.RASGOS:
+                    y, mu, mu_base = datos[rasgo]
                     total, parcial = delta_r2(y, mu, mu_base)
-                    limite = np.nan
-                    if escenario == parametros.ESCENARIO_EQUIVALENCIA:
-                        _, parciales = _bootstrap(y, mu, mu_base)
-                        limite = float(
-                            np.percentile(
-                                parciales, 100.0 * (1.0 - parametros.ALPHA_BOOTSTRAP)
-                            )
-                        )
                     filas.append(
                         {
                             "replica": replica,
@@ -69,13 +78,12 @@ def calcular(replicas: int | None = None, ruta=parametros.COHORTE) -> pd.DataFra
                             "linea_base": linea_base,
                             "delta_r2_total": total,
                             "delta_r2_parcial": parcial,
-                            "limite_superior": limite,
-                            "pasa_equivalencia": None,
+                            "limite_superior": limites.get(rasgo, np.nan),
+                            "pasa_equivalencia": decision,
                         }
                     )
 
     df = pd.DataFrame(filas, columns=list(_COLUMNAS))
-    _marcar_equivalencia(df)
     return _agregar_permutada(df, ruta)
 
 
@@ -99,39 +107,52 @@ def _datos_prueba(
     )
 
 
-def _bootstrap(
-    y: np.ndarray, mu: np.ndarray, mu_base: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """Bootstrap pareado del ΔR² total y parcial."""
+def _bootstrap_dominio(
+    datos: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]
+) -> tuple[dict[str, float], float]:
+    """Bootstrap pareado por rasgo y para el promedio del dominio.
+
+    Los cinco rasgos comparten los mismos individuos de prueba, así que cada
+    remuestreo usa los mismos índices para todos. El límite del dominio es
+    el percentil 95 de la distribución del promedio de los cinco ΔR²
+    parciales (MODEL.md §14.2).
+
+    Args:
+        datos: por rasgo, las tuplas ``(y_real, mu, mu_base)`` de prueba.
+
+    Returns:
+        Tupla con el límite superior por rasgo y el del promedio del dominio.
+
+    Raises:
+        ContratoError: si los rasgos no cubren la misma cantidad de personas.
+    """
+    largos = {len(y) for y, _, _ in datos.values()}
+    if len(largos) != 1:
+        raise ContratoError(
+            f"prueba: los rasgos tienen largos distintos {sorted(largos)}"
+        )
+    n = largos.pop()
     rng = np.random.default_rng(parametros.SEMILLA_BOOTSTRAP)
-    n = len(y)
-    totales = np.empty(parametros.N_BOOTSTRAP, dtype=float)
-    parciales = np.empty(parametros.N_BOOTSTRAP, dtype=float)
+    parciales = {
+        rasgo: np.empty(parametros.N_BOOTSTRAP, dtype=float) for rasgo in datos
+    }
+    dominio = np.empty(parametros.N_BOOTSTRAP, dtype=float)
+    cuantil = 100.0 * (1.0 - parametros.ALPHA_BOOTSTRAP)
+
     for b in range(parametros.N_BOOTSTRAP):
         indices = rng.integers(0, n, n)
-        totales[b], parciales[b] = delta_r2(
-            y[indices], mu[indices], mu_base[indices]
-        )
-    return totales, parciales
+        valores = []
+        for rasgo, (y, mu, mu_base) in datos.items():
+            _, parcial = delta_r2(y[indices], mu[indices], mu_base[indices])
+            parciales[rasgo][b] = parcial
+            valores.append(parcial)
+        dominio[b] = float(np.mean(valores))
 
-
-def _marcar_equivalencia(df: pd.DataFrame) -> None:
-    """Marca ``pasa_equivalencia`` con la decisión del promedio de dominio."""
-    equivalencia = df["escenario"] == parametros.ESCENARIO_EQUIVALENCIA
-    if not equivalencia.any():
-        return
-    promedio = (
-        df[equivalencia]
-        .groupby(["replica", "linea_base"])["limite_superior"]
-        .mean()
-    )
-    decision = {
-        clave: bool(valor < parametros.DELTA) for clave, valor in promedio.items()
+    limites = {
+        rasgo: float(np.percentile(muestras, cuantil))
+        for rasgo, muestras in parciales.items()
     }
-    indices = df.index[equivalencia]
-    df.loc[indices, "pasa_equivalencia"] = [
-        decision[(df.at[i, "replica"], df.at[i, "linea_base"])] for i in indices
-    ]
+    return limites, float(np.percentile(dominio, cuantil))
 
 
 def _agregar_permutada(df: pd.DataFrame, ruta) -> pd.DataFrame:

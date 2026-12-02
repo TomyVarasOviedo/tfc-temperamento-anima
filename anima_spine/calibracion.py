@@ -304,6 +304,7 @@ class ConformalCalibrator:
 
         self.dominio_ = str(df["dominio"].iloc[0])
         self.modo_ = modo
+        self._columnas = columnas
         self.qhat_ = pd.DataFrame(
             filas,
             columns=["linea_base", "rasgo", "nivel", "n", "k", "qhat"],
@@ -339,8 +340,6 @@ class ConformalCalibrator:
                 how="inner",
                 validate="many_to_many",
             )
-            datos["lo"] = datos["mu"] - datos["qhat"] * datos["sigma"]
-            datos["hi"] = datos["mu"] + datos["qhat"] * datos["sigma"]
             columnas = list(P.CAMPOS_INTERVALOS)
             orden = ["individuo_id", "rasgo", "nivel"]
         else:
@@ -350,10 +349,12 @@ class ConformalCalibrator:
                 how="inner",
                 validate="many_to_many",
             )
-            datos["lo"] = datos["mu"] - datos["qhat"] * datos["sigma"]
-            datos["hi"] = datos["mu"] + datos["qhat"] * datos["sigma"]
             columnas = [*P.CAMPOS_INTERVALOS, "linea_base"]
             orden = ["individuo_id", "rasgo", "linea_base", "nivel"]
+
+        mu, sigma = self._columnas
+        datos["lo"] = datos[mu] - datos["qhat"] * datos[sigma]
+        datos["hi"] = datos[mu] + datos["qhat"] * datos[sigma]
 
         return (
             datos[columnas]

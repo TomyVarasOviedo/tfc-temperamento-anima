@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from anima_spine import predictions as P
+from anima_spine.predictions import ContratoError
 from temperamento import parametros, simulacion, tabla
 
 CLAVE = ["individuo_id", "rasgo", "linea_base"]
@@ -156,3 +157,32 @@ def test_TM18_misma_semilla_tabla_identica(tabla_base):
     assert tabla_base.equals(repetida)
     otra = tabla.construir_tabla("base", 1)
     assert not tabla_base.equals(otra)
+
+
+@pytest.mark.parametrize(
+    "columna",
+    [
+        "mu",
+        "sigma",
+        "y_real",
+        "particion",
+        "mu_oraculo",
+        "sigma_oraculo",
+        "sexo",
+    ],
+)
+def test_validar_tabla_detecta_columna_distinta_entre_lineas(tabla_base, columna):
+    """La validación sin pivotes sigue detectando diferencias entre líneas base."""
+    alterada = tabla_base.copy()
+    fila = alterada.index[alterada["linea_base"] == P.LINEAS_BASE[1]][0]
+    if columna == "particion":
+        actual = alterada.at[fila, columna]
+        alterada.at[fila, columna] = (
+            "prueba" if actual != "prueba" else "entrenamiento"
+        )
+    elif columna == "sexo":
+        alterada.at[fila, columna] = 1 - int(alterada.at[fila, columna])
+    else:
+        alterada.at[fila, columna] = float(alterada.at[fila, columna]) + 1.0
+    with pytest.raises(ContratoError, match="distintos entre las dos líneas base"):
+        tabla.validar_tabla(alterada)

@@ -150,8 +150,7 @@ def ejecutar_replicas(
     for replica in range(replicas):
         semilla = parametros.SEMILLA_BASE + replica
         df = tabla.construir_tabla(escenario, replica, ruta=ruta)
-        tabla.validar_tabla(df)
-
+        # fit valida la tabla completa (CONTRACT.md §6.3); no se repite acá.
         cal = ConformalCalibrator(niveles=P.NIVELES).fit(
             df, columnas=("mu", "sigma")
         )

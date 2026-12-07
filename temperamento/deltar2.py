@@ -57,10 +57,7 @@ def calcular(replicas: int | None = None, ruta=parametros.COHORTE) -> pd.DataFra
             df = tabla.construir_tabla(escenario, replica, ruta=ruta)
             tabla.validar_tabla(df)
             for linea_base in P.LINEAS_BASE:
-                datos = {
-                    rasgo: _datos_prueba(df, rasgo, linea_base)
-                    for rasgo in parametros.RASGOS
-                }
+                datos = _datos_prueba_por_rasgo(df, linea_base)
                 limites: dict[str, float] = {}
                 decision: bool | None = None
                 if escenario == parametros.ESCENARIO_EQUIVALENCIA:
@@ -87,24 +84,74 @@ def calcular(replicas: int | None = None, ruta=parametros.COHORTE) -> pd.DataFra
     return _agregar_permutada(df, ruta)
 
 
-def _datos_prueba(
-    df: pd.DataFrame, rasgo: str, linea_base: str
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Devuelve ``y_real``, ``mu`` y ``mu_base`` de prueba, ordenados por id."""
+def _datos_prueba_por_rasgo(
+    df: pd.DataFrame, linea_base: str
+) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Devuelve ``y_real``, ``mu`` y ``mu_base`` de prueba por rasgo, ordenados por id."""
     seleccion = df[
-        (df["particion"] == "prueba")
-        & (df["rasgo"] == rasgo)
-        & (df["linea_base"] == linea_base)
-    ].sort_values("individuo_id")
-    if seleccion.empty:
-        raise ContratoError(
-            f"prueba: no hay filas para rasgo={rasgo!r}, linea_base={linea_base!r}"
+        (df["particion"] == "prueba") & (df["linea_base"] == linea_base)
+    ].sort_values(["rasgo", "individuo_id"], kind="mergesort")
+    datos: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+    for rasgo, grupo in seleccion.groupby("rasgo", sort=False):
+        datos[str(rasgo)] = (
+            grupo["y_real"].to_numpy(dtype=float),
+            grupo["mu"].to_numpy(dtype=float),
+            grupo["mu_base"].to_numpy(dtype=float),
         )
-    return (
-        seleccion["y_real"].to_numpy(dtype=float),
-        seleccion["mu"].to_numpy(dtype=float),
-        seleccion["mu_base"].to_numpy(dtype=float),
-    )
+    faltan = set(parametros.RASGOS) - set(datos)
+    if faltan:
+        raise ContratoError(
+            f"prueba: no hay filas para rasgo={sorted(faltan)[0]!r}, "
+            f"linea_base={linea_base!r}"
+        )
+    return datos
+
+
+def _delta_r2_boot(
+    y: np.ndarray,
+    mu: np.ndarray,
+    mu_base: np.ndarray,
+    indices: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Versión vectorizada de ``compare.delta_r2`` para una matriz de remuestreos.
+
+    Aplica la misma fórmula que ``compare.delta_r2`` a cada fila de
+    ``indices``. Se usa solo en el bootstrap; el test de equivalencia la
+    contrasta con la función del paquete.
+
+    @param  y         respuestas, forma ``(n,)``.
+    @param  mu        medias del modelo, forma ``(n,)``.
+    @param  mu_base   medias de la línea base, forma ``(n,)``.
+    @param  indices   índices de remuestreo, forma ``(B, n)``.
+    @return           ΔR² total y parcial, cada uno de forma ``(B,)``.
+    @raises AssertionError  si alguna réplica deja el R² base mayor o igual a 1.
+    @see    anima_spine.compare.delta_r2
+    """
+    y = np.asarray(y, dtype=float)
+    mu = np.asarray(mu, dtype=float)
+    mu_base = np.asarray(mu_base, dtype=float)
+    yb = y[indices]
+    sst = np.sum((yb - yb.mean(axis=1, keepdims=True)) ** 2, axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r2_completo = np.where(
+            sst > 0.0,
+            1.0 - np.sum((yb - mu[indices]) ** 2, axis=1) / sst,
+            0.0,
+        )
+        r2_base = np.where(
+            sst > 0.0,
+            1.0 - np.sum((yb - mu_base[indices]) ** 2, axis=1) / sst,
+            0.0,
+        )
+    total = r2_completo - r2_base
+    denominador = 1.0 - r2_base
+    if np.any(denominador <= 0.0):
+        menor = float(np.min(r2_base))
+        raise AssertionError(
+            f"R² de la línea base = {menor:.4f}: el ΔR² parcial no está "
+            "definido. Revisar mu_base del módulo."
+        )
+    return total, total / denominador
 
 
 def _bootstrap_dominio(
@@ -133,20 +180,12 @@ def _bootstrap_dominio(
         )
     n = largos.pop()
     rng = np.random.default_rng(parametros.SEMILLA_BOOTSTRAP)
-    parciales = {
-        rasgo: np.empty(parametros.N_BOOTSTRAP, dtype=float) for rasgo in datos
-    }
-    dominio = np.empty(parametros.N_BOOTSTRAP, dtype=float)
+    indices = rng.integers(0, n, size=(parametros.N_BOOTSTRAP, n))
+    parciales: dict[str, np.ndarray] = {}
+    for rasgo, (y, mu, mu_base) in datos.items():
+        _, parciales[rasgo] = _delta_r2_boot(y, mu, mu_base, indices)
+    dominio = np.mean(np.stack(list(parciales.values())), axis=0)
     cuantil = 100.0 * (1.0 - parametros.ALPHA_BOOTSTRAP)
-
-    for b in range(parametros.N_BOOTSTRAP):
-        indices = rng.integers(0, n, n)
-        valores = []
-        for rasgo, (y, mu, mu_base) in datos.items():
-            _, parcial = delta_r2(y[indices], mu[indices], mu_base[indices])
-            parciales[rasgo][b] = parcial
-            valores.append(parcial)
-        dominio[b] = float(np.mean(valores))
 
     limites = {
         rasgo: float(np.percentile(muestras, cuantil))
@@ -160,9 +199,10 @@ def _agregar_permutada(df: pd.DataFrame, ruta) -> pd.DataFrame:
     permutada = tabla.construir_tabla_permutada("base", 0, ruta=ruta)
     tabla.validar_tabla(permutada)
     filas: list[dict] = []
-    for rasgo in parametros.RASGOS:
-        for linea_base in P.LINEAS_BASE:
-            y, mu, mu_base = _datos_prueba(permutada, rasgo, linea_base)
+    for linea_base in P.LINEAS_BASE:
+        datos = _datos_prueba_por_rasgo(permutada, linea_base)
+        for rasgo in parametros.RASGOS:
+            y, mu, mu_base = datos[rasgo]
             total, parcial = delta_r2(y, mu, mu_base)
             filas.append(
                 {

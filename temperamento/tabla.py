@@ -220,14 +220,12 @@ def validar_tabla(df: pd.DataFrame) -> None:
             "linea_base: hay grupos con una cantidad distinta de dos líneas base"
         )
 
-    izquierda, derecha = P.LINEAS_BASE
+    ordenadas = df.sort_values(
+        ["individuo_id", "rasgo", "linea_base"], kind="mergesort"
+    )
     for columna in _IGUALES_ENTRE_LINEAS:
-        pares = df.pivot(
-            index=["individuo_id", "rasgo"],
-            columns="linea_base",
-            values=columna,
-        )
-        if not (pares[izquierda] == pares[derecha]).all():
+        valores = ordenadas[columna].to_numpy()
+        if not np.array_equal(valores[0::2], valores[1::2]):
             raise ContratoError(
                 f"{columna}: hay valores distintos entre las dos líneas base"
             )
@@ -278,7 +276,9 @@ def _tabla_desde_simulacion(
             f"({len(parametros.RASGOS)},)"
         )
 
-    filas: list[dict] = []
+    indices = np.repeat(np.arange(n), 2)
+    lineas = np.tile(np.array(P.LINEAS_BASE, dtype=object), n)
+    bloques: list[pd.DataFrame] = []
     for k, rasgo in enumerate(parametros.RASGOS):
         y = sim.y_real[:, k]
         y_train = y[train]
@@ -298,43 +298,36 @@ def _tabla_desde_simulacion(
             subpoblacion[train],
             categorias=categorias,
         )
-        mu_base_solo_intercepto = media.predecir(n)
-        mu_base_ancestria = ancestria.predecir(sexo, edad, subpoblacion)
-        mu_oraculo = sim.mu_oraculo[:, k]
-        sigma_oraculo = float(sim.sigma_oraculo[k])
+        mu_base = np.empty(2 * n, dtype=float)
+        mu_base[0::2] = media.predecir(n)
+        mu_base[1::2] = ancestria.predecir(sexo, edad, subpoblacion)
+        sigma_base = np.empty(2 * n, dtype=float)
+        sigma_base[0::2] = media.sigma
+        sigma_base[1::2] = ancestria.sigma
 
-        for i in range(n):
-            comunes = {
-                "individuo_id": int(ids[i]),
-                "dominio": parametros.DOMINIO,
-                "particion": str(particiones[i]),
-                "rasgo": rasgo,
-                "y_real": float(y[i]),
-                "mu": float(mu_rasgo[i]),
-                "sigma": float(sigma_rasgo),
-                "mu_oraculo": float(mu_oraculo[i]),
-                "sigma_oraculo": sigma_oraculo,
-                "sexo": int(sexo[i]),
-                "edad": float(edad[i]),
-            }
-            filas.append(
+        bloques.append(
+            pd.DataFrame(
                 {
-                    **comunes,
-                    "linea_base": P.LINEAS_BASE[0],
-                    "mu_base": float(mu_base_solo_intercepto[i]),
-                    "sigma_base": float(media.sigma),
+                    "individuo_id": ids[indices],
+                    "dominio": parametros.DOMINIO,
+                    "particion": particiones[indices],
+                    "rasgo": rasgo,
+                    "y_real": y[indices],
+                    "mu": mu_rasgo[indices],
+                    "sigma": sigma_rasgo,
+                    "linea_base": lineas,
+                    "mu_base": mu_base,
+                    "sigma_base": sigma_base,
+                    "mu_oraculo": sim.mu_oraculo[indices, k],
+                    "sigma_oraculo": float(sim.sigma_oraculo[k]),
+                    "sexo": sexo[indices],
+                    "edad": edad[indices],
                 }
             )
-            filas.append(
-                {
-                    **comunes,
-                    "linea_base": P.LINEAS_BASE[1],
-                    "mu_base": float(mu_base_ancestria[i]),
-                    "sigma_base": float(ancestria.sigma),
-                }
-            )
+        )
 
-    df = pd.DataFrame(filas, columns=list(_COLUMNAS))
+    df = pd.concat(bloques, ignore_index=True)
+    df = df[list(_COLUMNAS)]
     df["individuo_id"] = df["individuo_id"].astype(int)
     df["sexo"] = df["sexo"].astype(int)
     df["edad"] = df["edad"].astype(float)

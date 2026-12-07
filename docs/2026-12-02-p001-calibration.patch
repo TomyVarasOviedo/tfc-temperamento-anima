@@ -1,0 +1,37 @@
+diff --git a/anima_spine/calibracion.py b/anima_spine/calibracion.py
+index 1552e0a..2757922 100644
+--- a/anima_spine/calibracion.py
++++ b/anima_spine/calibracion.py
+@@ -304,6 +304,7 @@ class ConformalCalibrator:
+ 
+         self.dominio_ = str(df["dominio"].iloc[0])
+         self.modo_ = modo
++        self._columnas = columnas
+         self.qhat_ = pd.DataFrame(
+             filas,
+             columns=["linea_base", "rasgo", "nivel", "n", "k", "qhat"],
+@@ -339,8 +340,6 @@ class ConformalCalibrator:
+                 how="inner",
+                 validate="many_to_many",
+             )
+-            datos["lo"] = datos["mu"] - datos["qhat"] * datos["sigma"]
+-            datos["hi"] = datos["mu"] + datos["qhat"] * datos["sigma"]
+             columnas = list(P.CAMPOS_INTERVALOS)
+             orden = ["individuo_id", "rasgo", "nivel"]
+         else:
+@@ -350,11 +349,13 @@ class ConformalCalibrator:
+                 how="inner",
+                 validate="many_to_many",
+             )
+-            datos["lo"] = datos["mu"] - datos["qhat"] * datos["sigma"]
+-            datos["hi"] = datos["mu"] + datos["qhat"] * datos["sigma"]
+             columnas = [*P.CAMPOS_INTERVALOS, "linea_base"]
+             orden = ["individuo_id", "rasgo", "linea_base", "nivel"]
+ 
++        mu, sigma = self._columnas
++        datos["lo"] = datos[mu] - datos["qhat"] * datos[sigma]
++        datos["hi"] = datos[mu] + datos["qhat"] * datos[sigma]
++
+         return (
+             datos[columnas]
+             .sort_values(orden, kind="mergesort")

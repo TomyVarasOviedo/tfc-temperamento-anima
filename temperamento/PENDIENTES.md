@@ -13,6 +13,7 @@
 | P-005 | Predicciones de fase 1 sin `lo`/`hi` | limitación | No bloqueante | Resuelto | Tomás |
 | P-006 | Granularidad de la bandera de equivalencia | contradicción documental | No bloqueante | Abierto | Tomás |
 | P-007 | Cociente de anchos modelo/base no reproduce §13.2 | limitación | No bloqueante | En consulta | Tomás |
+| P-008 | Bootstrap vectorizado sin reimplementar `compare.delta_r2` | contradicción documental | No bloqueante | Resuelto | Tomás |
 
 ## P-001 · Fase 2 sin `calibrar.py` en esta rama
 
@@ -104,10 +105,24 @@
 - **Severidad:** no bloqueante
 - **Estado:** en consulta
 - **Detectado:** 2026-12-02, fase F4, por el agente
-- **Dónde:** `MODEL.md` §13.2; `anima_spine/calibracion.py`; ver `PENDIENTES.md` de la raíz, P-001.
+- **Dónde:** `MODEL.md` §13.2; `anima_spine/calibracion.py`; ver `docs/2026-12-07-p001-modo-base-predict.md`.
 - **Qué pasa:** antes de corregir P-001 de la raíz, promediado en 20 réplicas, el cociente de ancho del modelo contra `"solo intercepto"` en el nivel 0.90 daba E 0.980, A 0.997, C 0.996, N 1.006, O 1.003. `MODEL.md` §13.2 espera ≈ `sqrt(1 - h²_obs)`: E 0.927, A 0.952, C 0.948, N 0.945, O 0.936. Tras corregir P-001, el cociente medio en 20 réplicas es A 0.950, C 0.945, E 0.912, N 0.947, O 0.941. La diferencia máxima es 1.5 pp en E.
 - **Por qué importa:** es un resultado esperado no estricto que va al informe; no se ajusta. El diagnóstico de anchos de línea base estaba afectado por P-001 de la raíz: `cal_base.predict` usaba `mu`/`sigma` en lugar de `mu_base`/`sigma_base`.
 - **Opciones:** A) corregir P-001 de la raíz y volver a medir los anchos (aplicado). B) informar el cociente tal cual, aclarando que depende de q̂ y de la réplica. C) calcular el ancho promedio sobre las 20 réplicas como diagnóstico adicional.
 - **Decide:** Tomás.
 - **Mientras tanto:** no se ajusta ningún parámetro ni tolerancia; se reportan los valores medidos. Los intervalos exportados del modelo no están afectados.
 - **Resolución:** pendiente de confirmación de Tomás. Se aplicó A: los valores quedaron dentro de la aproximación de §13.2, salvo E, que queda 1.5 pp por debajo.
+
+## P-008 · Bootstrap vectorizado sin reimplementar `compare.delta_r2`
+
+- **Tipo:** contradicción documental (P-003 dice que no se reimplementa la fórmula de ΔR²)
+- **Severidad:** no bloqueante
+- **Estado:** resuelto
+- **Detectado:** 2026-12-07, fase F1, por el agente
+- **Dónde:** `temperamento/deltar2.py` (`_delta_r2_boot` y `_bootstrap_dominio`); `temperamento/PENDIENTES.md`, P-003.
+- **Qué pasa:** P-003 fijó que el bootstrap llama a `compare.delta_r2` en cada remuestreo. Ese loop escalar es el mayor costo de `deltar2` (59 % del tiempo con una réplica; ~400.000 llamadas en 20 réplicas). Vectorizarlo exige una versión local de la misma fórmula.
+- **Por qué importa:** el resultado del bootstrap debe seguir siendo el de `compare.delta_r2`; una divergencia silenciosa cambiaría `limite_superior` y `pasa_equivalencia`.
+- **Opciones:** A) función privada vectorizada `_delta_r2_boot` con test de equivalencia contra `compare.delta_r2`. B) dejar el loop escalar y aceptar el costo. C) pedir una API vectorizada en `compare.py` (solo lectura para Temperamento).
+- **Decide:** Tomás.
+- **Mientras tanto:** no aplica.
+- **Resolución:** 2026-12-07. El responsable pidió optimizar solo `temperamento/`. Se aplicó A: `_delta_r2_boot` reproduce la fórmula de `compare.delta_r2` para una matriz `(B, n)` y `test_delta_r2_boot_coincide_con_compare` verifica total y parcial con tolerancia 1e-12. No se modificó `anima_spine/`.

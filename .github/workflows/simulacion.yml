@@ -1,0 +1,77 @@
+name: Simulacion
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: simulacion-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulacion:
+    name: simulacion
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            codigo:
+              - '**/*.py'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.python-version'
+              - 'data/**'
+              - 'tests/**'
+              - '.github/workflows/**'
+
+      - name: Resumen del disparador
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ steps.filter.outputs.codigo }}" = "true" ]; then
+            echo "Se ejecuta la simulación completa."
+          else
+            echo "Sin cambios de código (solo documentación u otros archivos): se omite la simulación."
+          fi
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        run: uv sync --locked
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        name: Ejecutar demo y módulos
+        run: |
+          uv run python examples/demo_circuito.py
+          uv run python -m temperamento.calibrar
+          uv run python -m temperamento.deltar2
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        name: Verificar salidas de los tres dominios
+        run: |
+          for dominio in rostro voz temperamento; do
+            for prefijo in predicciones intervalos barrido recuperacion; do
+              test -f "outputs/${prefijo}_${dominio}.csv" || { echo "Falta outputs/${prefijo}_${dominio}.csv"; exit 1; }
+            done
+          done
+          test -f outputs/deltar2_escenarios_temperamento.csv
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: outputs-simulacion
+          path: outputs/
+          if-no-files-found: error

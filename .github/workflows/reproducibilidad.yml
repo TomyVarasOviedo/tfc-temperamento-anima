@@ -1,0 +1,67 @@
+name: Reproducibilidad
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: reproducibilidad-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reproducibilidad:
+    name: reproducibilidad
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            codigo:
+              - '**/*.py'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.python-version'
+              - 'data/**'
+              - 'tests/**'
+              - '.github/workflows/**'
+
+      - name: Resumen del disparador
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ steps.filter.outputs.codigo }}" = "true" ]; then
+            echo "Cambios de código detectados: se verifica la reproducibilidad byte a byte."
+          else
+            echo "Sin cambios de código (solo documentación u otros archivos): se omite la verificación."
+          fi
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        run: uv sync --locked
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        name: Dos corridas de calibrar y deltar2
+        run: |
+          uv run python -m temperamento.calibrar
+          uv run python -m temperamento.deltar2
+          find outputs -type f | sort | xargs sha256sum > /tmp/hashes_1.txt
+          uv run python -m temperamento.calibrar
+          uv run python -m temperamento.deltar2
+          find outputs -type f | sort | xargs sha256sum > /tmp/hashes_2.txt
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        name: Comparar las dos corridas
+        run: diff -u /tmp/hashes_1.txt /tmp/hashes_2.txt

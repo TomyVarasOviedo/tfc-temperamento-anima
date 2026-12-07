@@ -1,0 +1,71 @@
+name: Contrato
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: contrato-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contrato:
+    name: contrato
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: filter
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            codigo:
+              - '**/*.py'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.python-version'
+              - 'data/**'
+              - 'tests/**'
+              - '.github/workflows/**'
+
+      - name: Resumen del disparador
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ steps.filter.outputs.codigo }}" = "true" ]; then
+            echo "Cambios de código detectados: se genera la cohorte de salidas y se corre el contrato."
+          else
+            echo "Sin cambios de código (solo documentación u otros archivos): se omite el contrato."
+          fi
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        run: uv sync --locked
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        name: Generar salidas de los tres dominios
+        run: |
+          uv run python examples/demo_circuito.py
+          uv run python -m temperamento.calibrar
+          uv run python -m temperamento.deltar2
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        name: Verificar el contrato compartido
+        run: uv run pytest -q tests/anima_spine/test_contrato_compartido.py
+
+      - if: github.event_name == 'workflow_dispatch' || steps.filter.outputs.codigo == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: outputs-contrato
+          path: outputs/
+          if-no-files-found: error

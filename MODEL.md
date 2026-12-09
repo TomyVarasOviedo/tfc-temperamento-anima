@@ -366,7 +366,7 @@ cobertura = P.cobertura_promedio(barrido.to_dict("records"))    # cobertura de r
 - Criterio de recuperación: el ΔR² parcial debe quedar dentro de `P.TOLERANCIA_RECUPERACION` (±0,015 en el paquete 2.2) del h² observado del escenario. Leé la constante del paquete, no la copies. Este criterio está fuera del contrato de la capa.
 - Para el control de permutación, el módulo verifica que el ΔR² de la tabla permutada contra las dos líneas base sea ≈ 0 (que el intervalo bootstrap incluya el cero).
 - No mezclar en una misma tabla ΔR² del camino A (anidado) y del camino B sin rotularlos. Por defecto, solo camino B.
-- En el escenario `ESCENARIO_EQUIVALENCIA` se evalúa además el criterio de equivalencia con δ (sección 14). Agregar al archivo de ΔR² por escenario las columnas `limite_superior` y `pasa_equivalencia` (vacías en los demás escenarios).
+- En el escenario `ESCENARIO_EQUIVALENCIA` se evalúa además el criterio de equivalencia con δ (sección 14). Agregar al archivo de ΔR² por escenario las columnas `limite_superior` (por rasgo) y `limite_superior_dominio` / `pasa_equivalencia_dominio` (decisión del dominio), vacías en los demás escenarios. [2026-12-09]
 
 ---
 
@@ -379,7 +379,7 @@ Todas se escriben con las funciones de `anima_spine.predictions`, con `dominio="
 | `intervalos_temperamento.csv` (o el nombre que fije el paquete) | `P.exportar_intervalos(iv, dominio="temperamento")`, réplica 0, escenario `base` | 2 | según la convención de Rostro |
 | `predicciones_temperamento.csv` | Función del paquete para predicciones. Partición `prueba`. Si lleva `lo`/`hi` al 90 %, **se toman de `iv[iv.nivel == 0.90]`**, nunca de un cálculo aparte (`verificar_intervalos` exige que coincidan) | 2 (1 si el exportador no pide intervalos) | no |
 | `barrido_temperamento.csv` | `P.exportar_barrido(barrido, dominio="temperamento")`, columnas `P.CAMPOS_BARRIDO`, 20 réplicas × 5 rasgos × 6 niveles = 600 filas | 2 | sí |
-| `deltar2_escenarios_temperamento.csv` | Propio del módulo: ΔR² total y parcial por réplica, rasgo, línea base y escenario (20 × 5 × 2 × 3 = 600 filas) + tabla permutada de la réplica 0 | 1 | sí |
+| `deltar2_escenarios_temperamento.csv` | Propio del módulo: ΔR² total y parcial por réplica, rasgo, línea base y escenario (20 × 5 × 2 × 3 = 600 filas) + tabla permutada de la réplica 0. En equivalencia lleva además `limite_superior` por rasgo y `limite_superior_dominio` / `pasa_equivalencia_dominio` para la decisión del dominio. [2026-12-09] | 1 | sí |
 | `LEEME.md` | Versión de `anima_spine`, huella SHA-256 de la cohorte, fecha, semillas, comando para regenerar | 1 | sí |
 
 - `barrido_temperamento.csv` es el **barrido de cobertura del contrato**. El de ΔR² por escenario lleva otro nombre para no pisarlo.
@@ -469,6 +469,7 @@ Cada test lleva su id en el nombre, por ejemplo `test_TM05_v10_dos_lineas_base`.
 
 - El modelo está bien especificado (normal, homocedástico), así que se espera cobertura cerca del nominal en los 6 niveles y `qhat_sobre_z` ≈ 1.
 - Ancho del intervalo: el del modelo debería ser más angosto que el de la línea base en un factor ≈ `sqrt(1 − h²_obs)`: ≈ 0,927 para `E`, ≈ 0,952 para `A`. Es una mejora chica, coherente con «señal chica».
+- [2026-12-09] Medición sobre 20 réplicas, nivel 0,90, cociente `ancho_medio / ancho_solo_intercepto` (media ± error estándar, IC 95 % t): E 0,912 ± 0,007 [0,897; 0,926]; A 0,950 ± 0,006; C 0,945 ± 0,006; N 0,947 ± 0,008; O 0,940 ± 0,007. El objetivo de E (0,927) queda apenas por encima del IC; se reporta sin ajustar parámetros ni tolerancias. Diagnóstico reproducible con `temperamento/anchos.py`.
 - Ancho del oráculo ≈ ancho del modelo (el modelo estima solo dos parámetros con 1.000 personas).
 - Control de permutación: `cociente_medio` cerca de 0,997 en los 6 niveles (contrato, 6.7), dentro de [0,95; 1,05].
 - Cobertura por sexo: parecida en los dos grupos, porque el error no depende del sexo. Es diagnóstico, sin garantía.
@@ -497,7 +498,7 @@ ESCENARIO_EQUIVALENCIA = "ldsc"   # el "segundo nivel declarado" de Temperamento
 - Sobre el ΔR² **parcial** de `compare.py`, en la partición `prueba`.
 - Unidad de decisión: el **promedio del dominio** (promedio simple de los 5 rasgos), igual que el contraste entre dominios. Los resultados por rasgo se informan completos, sin bandera.
 - Contra las **dos** líneas base, cada una por separado.
-- Prueba de una cola: `pasa_equivalencia = limite_superior < DELTA`, donde `limite_superior` es el percentil 95 del bootstrap de `compare.py` (2.000 remuestreos, semilla 0, `colas = 1`).
+- Prueba de una cola: `pasa_equivalencia_dominio = limite_superior_dominio < DELTA`, donde `limite_superior_dominio` es el percentil 95 del bootstrap pareado del promedio de los cinco ΔR² parciales (2.000 remuestreos, semilla 0, `colas = 1`). El `limite_superior` por rasgo se informa como diagnóstico, sin bandera. [2026-12-09]
 - Se informa en las 20 réplicas: cuántas pasan y el promedio del límite superior.
 - La regla se fija **antes** de ver los resultados y no se ajusta después.
 

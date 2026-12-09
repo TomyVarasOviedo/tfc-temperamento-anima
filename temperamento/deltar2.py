@@ -25,7 +25,8 @@ _COLUMNAS: tuple[str, ...] = (
     "delta_r2_total",
     "delta_r2_parcial",
     "limite_superior",
-    "pasa_equivalencia",
+    "limite_superior_dominio",
+    "pasa_equivalencia_dominio",
 )
 
 
@@ -33,12 +34,12 @@ def calcular(replicas: int | None = None, ruta=parametros.COHORTE) -> pd.DataFra
     """Calcula el ΔR² de los tres escenarios y de la tabla permutada.
 
     En el escenario de equivalencia, ``limite_superior`` es el percentil 95
-    del bootstrap del ΔR² parcial de cada rasgo. La bandera
-    ``pasa_equivalencia`` es la decisión del promedio del dominio: se
-    remuestrean personas de forma pareada para los cinco rasgos, se promedia
-    el ΔR² parcial en cada remuestreo y se compara su percentil 95 con
-    ``DELTA`` (MODEL.md §14.2). La bandera se repite en las cinco filas del
-    dominio.
+    del bootstrap del ΔR² parcial de cada rasgo. ``limite_superior_dominio``
+    es el percentil 95 del promedio pareado de los cinco rasgos y
+    ``pasa_equivalencia_dominio`` es la decisión de dominio:
+    ``limite_superior_dominio < DELTA`` (MODEL.md §14.2). Ambos valores de
+    dominio se repiten en las cinco filas del dominio; no hay bandera por
+    rasgo.
 
     Args:
         replicas: cantidad de réplicas. Por defecto, ``P.REPLICAS``.
@@ -59,6 +60,7 @@ def calcular(replicas: int | None = None, ruta=parametros.COHORTE) -> pd.DataFra
             for linea_base in P.LINEAS_BASE:
                 datos = _datos_prueba_por_rasgo(df, linea_base)
                 limites: dict[str, float] = {}
+                limite_dominio: float | None = None
                 decision: bool | None = None
                 if escenario == parametros.ESCENARIO_EQUIVALENCIA:
                     limites, limite_dominio = _bootstrap_dominio(datos)
@@ -76,7 +78,10 @@ def calcular(replicas: int | None = None, ruta=parametros.COHORTE) -> pd.DataFra
                             "delta_r2_total": total,
                             "delta_r2_parcial": parcial,
                             "limite_superior": limites.get(rasgo, np.nan),
-                            "pasa_equivalencia": decision,
+                            "limite_superior_dominio": (
+                                np.nan if limite_dominio is None else limite_dominio
+                            ),
+                            "pasa_equivalencia_dominio": decision,
                         }
                     )
 
@@ -214,7 +219,8 @@ def _agregar_permutada(df: pd.DataFrame, ruta) -> pd.DataFrame:
                     "delta_r2_total": total,
                     "delta_r2_parcial": parcial,
                     "limite_superior": np.nan,
-                    "pasa_equivalencia": None,
+                    "limite_superior_dominio": np.nan,
+                    "pasa_equivalencia_dominio": None,
                 }
             )
     nuevas = pd.DataFrame(filas, columns=list(_COLUMNAS))

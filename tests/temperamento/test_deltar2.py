@@ -32,13 +32,27 @@ def test_forma_y_columnas(resultado):
 
 
 def test_equivalencia_solo_en_el_escenario_declarado(resultado):
-    """limite_superior y pasa_equivalencia solo se llenan en ldsc."""
+    """limite_superior y las columnas de dominio solo se llenan en ldsc."""
     equivalencia = resultado["escenario"] == parametros.ESCENARIO_EQUIVALENCIA
     assert np.isfinite(resultado.loc[equivalencia, "limite_superior"]).all()
-    assert resultado.loc[equivalencia, "pasa_equivalencia"].notna().all()
+    assert np.isfinite(resultado.loc[equivalencia, "limite_superior_dominio"]).all()
+    assert resultado.loc[equivalencia, "pasa_equivalencia_dominio"].notna().all()
     resto = ~equivalencia
     assert resultado.loc[resto, "limite_superior"].isna().all()
-    assert resultado.loc[resto, "pasa_equivalencia"].isna().all()
+    assert resultado.loc[resto, "limite_superior_dominio"].isna().all()
+    assert resultado.loc[resto, "pasa_equivalencia_dominio"].isna().all()
+
+
+def test_equivalencia_dominio_constante_por_replica_y_linea(resultado):
+    """La decisión de dominio es la misma en las cinco filas de su grupo."""
+    equivalencia = resultado[resultado["escenario"] == parametros.ESCENARIO_EQUIVALENCIA]
+    for _, grupo in equivalencia.groupby(["replica", "linea_base"]):
+        assert len(grupo) == len(parametros.RASGOS)
+        assert grupo["limite_superior_dominio"].nunique() == 1
+        assert grupo["pasa_equivalencia_dominio"].nunique() == 1
+        limite = float(grupo["limite_superior_dominio"].iloc[0])
+        esperado = limite < parametros.DELTA
+        assert bool(grupo["pasa_equivalencia_dominio"].iloc[0]) == esperado
 
 
 def test_la_permutada_no_tiene_senal(resultado):

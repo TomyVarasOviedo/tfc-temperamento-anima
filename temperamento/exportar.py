@@ -28,7 +28,8 @@ _COLUMNAS_DELTAR2: tuple[str, ...] = (
     "delta_r2_total",
     "delta_r2_parcial",
     "limite_superior",
-    "pasa_equivalencia",
+    "limite_superior_dominio",
+    "pasa_equivalencia_dominio",
 )
 
 

@@ -1,18 +1,18 @@
 # PENDIENTES · Temperamento
 
-Última revisión: 2026-12-02 · Tarea: fase 2 y tests TM-01 a TM-24
+Última revisión: 2026-12-09 · Tarea: cierre de P-002, P-006 y P-007
 
 ## Resumen
 
 | Id | Título | Tipo | Severidad | Estado | Decide |
 | --- | --- | --- | --- | --- | --- |
 | P-001 | Fase 2 sin `calibrar.py` en esta rama | dependencia bloqueada | No bloqueante | Resuelto | Tomás |
-| P-002 | `P.verificar` no valida la tabla larga | contradicción documental | No bloqueante | Abierto | Tomás / Diego |
+| P-002 | `P.verificar` no valida la tabla larga | contradicción documental | No bloqueante | Resuelto | Tomás / Diego |
 | P-003 | `compare.py` no ofrece bootstrap por rasgo | limitación | No bloqueante | Resuelto | Tomás |
 | P-004 | Orden de `spawn` para `ldsc` y `pgi` | dato faltante | No bloqueante | Resuelto | Agente |
 | P-005 | Predicciones de fase 1 sin `lo`/`hi` | limitación | No bloqueante | Resuelto | Tomás |
-| P-006 | Granularidad de la bandera de equivalencia | contradicción documental | No bloqueante | Abierto | Tomás |
-| P-007 | Cociente de anchos modelo/base no reproduce §13.2 | limitación | No bloqueante | En consulta | Tomás |
+| P-006 | Granularidad de la bandera de equivalencia | contradicción documental | No bloqueante | Resuelto | Tomás |
+| P-007 | Cociente de anchos modelo/base no reproduce §13.2 | limitación | No bloqueante | Resuelto | Tomás |
 | P-008 | Bootstrap vectorizado sin reimplementar `compare.delta_r2` | contradicción documental | No bloqueante | Resuelto | Tomás |
 
 ## P-001 · Fase 2 sin `calibrar.py` en esta rama
@@ -33,7 +33,7 @@
 
 - **Tipo:** contradicción documental
 - **Severidad:** no bloqueante
-- **Estado:** abierto
+- **Estado:** resuelto
 - **Detectado:** 2026-11-28, fase F1, por el agente
 - **Dónde:** `MODEL.md` §5.3; `anima_spine/predictions.py:102`.
 - **Qué pasa:** `MODEL.md` pide validar la tabla larga con `P.verificar`, pero esa función valida predicciones exportadas y exige `lo`/`hi`. El validador real de la tabla larga es `anima_spine.calibracion._validar`, que es privado.
@@ -41,7 +41,7 @@
 - **Opciones:** A) usar `calibracion._validar` cuando la capa esté disponible. B) exponer un validador público en el paquete. C) mantener `tabla.validar_tabla` como validador local.
 - **Decide:** Tomás / Diego.
 - **Mientras tanto:** `tabla.validar_tabla` implementa §5.3 y V10; el test TM-16 además llama a `calibracion._validar`. Las predicciones exportadas de fase 2 sí pasan `P.verificar` (test TM-22).
-- **Resolución:** pendiente.
+- **Resolución:** 2026-12-09. Se mantiene la opción C: `tabla.validar_tabla` es el validador de §5.3 y TM-16 lo cruza contra `calibracion._validar`, de modo que la duplicación queda cubierta por test. Exponer un validador público en `anima_spine` (opción B) se evalúa en la fase de API, cuando el repositorio esté unificado con los otros módulos; no bloquea la entrega actual.
 
 ## P-003 · `compare.py` no ofrece bootstrap por rasgo
 
@@ -89,7 +89,7 @@
 
 - **Tipo:** contradicción documental
 - **Severidad:** no bloqueante
-- **Estado:** abierto
+- **Estado:** resuelto
 - **Detectado:** 2026-12-02, fase F1, por el agente
 - **Dónde:** `MODEL.md` §14.2 contra §14.3 y §10.
 - **Qué pasa:** §14.2 dice que la unidad de decisión es el promedio del dominio, pero §14.3 informa porcentajes de aprobación por rasgo y §10 deja una sola columna `pasa_equivalencia`. No queda claro si esa columna debe llevar la decisión del dominio (igual en las cinco filas) o una decisión por rasgo.
@@ -97,13 +97,13 @@
 - **Opciones:** A) `limite_superior` por rasgo y `pasa_equivalencia` con la decisión del dominio en las cinco filas (implementado). B) `limite_superior` y `pasa_equivalencia` por rasgo. C) agregar una fila o columna de dominio.
 - **Decide:** Tomás.
 - **Mientras tanto:** se implementó A. El límite por rasgo se informa completo; la bandera se calcula con el percentil 95 del promedio pareado de los cinco rasgos.
-- **Resolución:** pendiente.
+- **Resolución:** 2026-12-09. Se adopta C en su forma aditiva (C2): `limite_superior` queda como diagnóstico por rasgo; se agregan `limite_superior_dominio` (percentil 95 del promedio pareado de los cinco rasgos) y `pasa_equivalencia_dominio` (`limite_superior_dominio < DELTA`), repetidas en las cinco filas del dominio. No se agregan filas: el archivo conserva 600 + 10. `MODEL.md` §9, §10 y §14.2 quedaron actualizados con la fecha [2026-12-09].
 
 ## P-007 · Cociente de anchos modelo/base no reproduce §13.2
 
 - **Tipo:** limitación
 - **Severidad:** no bloqueante
-- **Estado:** en consulta
+- **Estado:** resuelto
 - **Detectado:** 2026-12-02, fase F4, por el agente
 - **Dónde:** `MODEL.md` §13.2; `anima_spine/calibracion.py`; ver `docs/2026-12-07-p001-modo-base-predict.md`.
 - **Qué pasa:** antes de corregir P-001 de la raíz, promediado en 20 réplicas, el cociente de ancho del modelo contra `"solo intercepto"` en el nivel 0.90 daba E 0.980, A 0.997, C 0.996, N 1.006, O 1.003. `MODEL.md` §13.2 espera ≈ `sqrt(1 - h²_obs)`: E 0.927, A 0.952, C 0.948, N 0.945, O 0.936. Tras corregir P-001, el cociente medio en 20 réplicas es A 0.950, C 0.945, E 0.912, N 0.947, O 0.941. La diferencia máxima es 1.5 pp en E.
@@ -111,7 +111,7 @@
 - **Opciones:** A) corregir P-001 de la raíz y volver a medir los anchos (aplicado). B) informar el cociente tal cual, aclarando que depende de q̂ y de la réplica. C) calcular el ancho promedio sobre las 20 réplicas como diagnóstico adicional.
 - **Decide:** Tomás.
 - **Mientras tanto:** no se ajusta ningún parámetro ni tolerancia; se reportan los valores medidos. Los intervalos exportados del modelo no están afectados.
-- **Resolución:** pendiente de confirmación de Tomás. Se aplicó A: los valores quedaron dentro de la aproximación de §13.2, salvo E, que queda 1.5 pp por debajo.
+- **Resolución:** 2026-12-09. Se aplicó B con diagnóstico de dispersión reproducible en `temperamento/anchos.py` (`cocientes_modelo_base`, `resumen_anchos`). Sobre 20 réplicas, nivel 0,90, media ± error estándar e IC 95 % t: E 0,9115 ± 0,0070 [0,8968; 0,9262]; A 0,9503 ± 0,0058; C 0,9449 ± 0,0060; N 0,9468 ± 0,0076; O 0,9405 ± 0,0065. El objetivo de E (0,9270) queda 0,0008 por encima del límite superior del IC; no se ajusta ningún parámetro ni tolerancia. El test `test_anchos.py` cubre forma, determinismo y resumen; `MODEL.md` §13.2 registra la medición con fecha [2026-12-09].
 
 ## P-008 · Bootstrap vectorizado sin reimplementar `compare.delta_r2`
 
@@ -121,7 +121,7 @@
 - **Detectado:** 2026-12-07, fase F1, por el agente
 - **Dónde:** `temperamento/deltar2.py` (`_delta_r2_boot` y `_bootstrap_dominio`); `temperamento/PENDIENTES.md`, P-003.
 - **Qué pasa:** P-003 fijó que el bootstrap llama a `compare.delta_r2` en cada remuestreo. Ese loop escalar es el mayor costo de `deltar2` (59 % del tiempo con una réplica; ~400.000 llamadas en 20 réplicas). Vectorizarlo exige una versión local de la misma fórmula.
-- **Por qué importa:** el resultado del bootstrap debe seguir siendo el de `compare.delta_r2`; una divergencia silenciosa cambiaría `limite_superior` y `pasa_equivalencia`.
+- **Por qué importa:** el resultado del bootstrap debe seguir siendo el de `compare.delta_r2`; una divergencia silenciosa cambiaría `limite_superior` y `pasa_equivalencia_dominio`.
 - **Opciones:** A) función privada vectorizada `_delta_r2_boot` con test de equivalencia contra `compare.delta_r2`. B) dejar el loop escalar y aceptar el costo. C) pedir una API vectorizada en `compare.py` (solo lectura para Temperamento).
 - **Decide:** Tomás.
 - **Mientras tanto:** no aplica.

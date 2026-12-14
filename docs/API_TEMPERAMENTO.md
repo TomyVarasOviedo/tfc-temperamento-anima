@@ -2,15 +2,15 @@
 
 Documento de trabajo para discutir con el agente de codificación (OpenCode) antes de implementar. Explica **qué hay que construir**, **cómo**, **qué decidir antes** y **cuánto tiempo lleva**.
 
-- Responsable: Tomás. Fecha: 08/12/2026.
+- Responsable: Tomás. Fecha: 08/12/2026. Actualizado: 11/12/2026 con la respuesta de Audrey.
 - Repo: módulo Temperamento (`anima_spine` **2.2**, cohorte 2.0, contrato de calibración v5.1).
-- Documentos que mandan: `MODEL.md` (modelo), `CONTRACT.md` y el contrato v5.1 (capa de calibración), y las notas de Audrey «Prototipo web de Anima: propuesta de arquitectura» (v2, 07/12) y «Prototipo web de Anima: arrancamos» (08/12).
+- Documentos que mandan: `MODEL.md` (modelo), `CONTRACT.md` y el contrato v5.1 (capa de calibración), y `Respuesta_a_Tomi_formato_API.md` (Audrey, 11/12), que fija el formato común v2. Las notas de Audrey «Prototipo web de Anima: propuesta de arquitectura» (v2, 07/12) y «Prototipo web de Anima: arrancamos» (08/12) quedan como contexto.
 
 ---
 
 ## 0. Reglas para el agente
 
-1. **Primero leé, después proponé.** Antes de escribir código, leé `MODEL.md`, `CONTRACT.md`, `temperamento/calibrar.py`, `temperamento/tabla.py` y `temperamento/parametros.py`. Respondé las preguntas de la sección 7 con lo que encuentres en el repo y confirmá o corregí la estimación de la sección 8.
+1. **Primero leé, después proponé.** Antes de escribir código, leé `MODEL.md`, `CONTRACT.md`, `temperamento/calibrar.py`, `temperamento/tabla.py` y `temperamento/parametros.py`. Respondé las preguntas para OpenCode de la sección 7 y confirmá o corregí la estimación de la sección 8.
 2. **No dupliques el modelo.** La API reutiliza las funciones que ya existen (`construir_tabla`, la capa de calibración). No reimplementa la simulación, los modelos ni la calibración.
 3. **No modifiques infraestructura compartida.** No toques `anima_spine/` (ni `calibracion.py`, cuya huella está verificada), la cohorte ni los tests de contrato. No cambies la versión del paquete.
 4. **Sin números sueltos.** Los h², el orden y los nombres de los rasgos salen de `parametros.py`.
@@ -29,10 +29,11 @@ Acordado por el grupo el 08/12/2026:
 - **Selector de persona: solo las 500 personas de la partición de prueba**, que son las mismas en los tres módulos. Ya no va de 1 a 2.000.
 - **Réplica 0** (semilla 20261019) para lo que se muestra de cada persona.
 - **Orden de los rasgos: nunca por la réplica 0.** Temperamento ordena por nivel declarado.
-- **Pantalla de Temperamento:** percentiles en `extras` y una aclaración de que sus dos líneas base dan casi lo mismo.
+- **Pantalla de Temperamento:** percentiles en `extras` por rasgo y una aclaración de que sus dos líneas base dan casi lo mismo.
+- **Rutas:** `anima_web` no copia los módulos; `config.toml` guarda la ruta a la raíz de cada repo y la web importa desde ahí. `data/cohorte_anima.csv` queda donde está, junto al paquete `temperamento/`, sin mover nada.
 - **Calentamiento:** el servidor consulta cada módulo al arrancar, para que la primera consulta de la demo no tarde.
 - **Si un módulo no está disponible**, su pestaña dice «módulo no disponible» y las otras siguen andando. En los workflows, sus pruebas se saltean, no fallan.
-- **Calendario:** esqueleto del 14 al 20/12; receso del 22/12 al 4/1; adaptadores de Voz y Temperamento del 4 al 17/1; prototipo congelado el 24/1.
+- **Calendario confirmado (11/12):** `api.py` con sus pruebas del 9 al 15/12; revisión y pruebas completas del 16 al 18/12; ejemplo real de salida el 18/12; adaptador de Temperamento y su prueba del 4 al 9/1 (o el 18 o 19/12 si el esqueleto está antes); integración con la página del 11 al 16/1; prototipo congelado el 24/1.
 
 ---
 
@@ -123,15 +124,15 @@ Reglas de cada campo:
 | `particion` | Siempre `"prueba"` (el selector solo ofrece prueba) |
 | `cobertura_garantizada` | Siempre `true` por la misma razón. Se deja en la salida porque el formato común lo pide |
 | `niveles` | Los seis de `P.NIVELES`, en orden |
-| `intervalos`, `ancho` | Los seis niveles, del calibrador del modelo. `ancho = hi − lo` |
-| `ancho_base_*` | Los seis niveles, del calibrador de las líneas base, una clave por línea base |
+| `intervalos`, `ancho` | Los seis niveles, del calibrador del modelo. `ancho = hi − lo`. Las claves de nivel son texto generado con `format(nivel, "g")` a partir de `P.NIVELES` (`"0.5"`, `"0.6"`, `"0.7"`, `"0.8"`, `"0.9"`, `"0.95"`), para que coincidan siempre con `formato.py` |
+| `ancho_base_*` | Los seis niveles, del calibrador de las líneas base, una clave por línea base, con las mismas claves de texto |
 | `nivel_declarado` | h² observado del escenario `base`: E 0,1406 · A 0,0929 · C 0,1008 · N 0,1080 · O 0,1231 |
 | `orden` | Por nivel declarado, de mayor a menor: E 1, O 2, N 3, C 4, A 5. Nunca por la réplica 0 |
 | `percentil_*` | `100 · Φ(z)`, con Φ la distribución normal estándar. Es el percentil dentro de la población simulada (los rasgos tienen media 0 y varianza 1 por construcción) |
 | `nombre` | Extraversión, Amabilidad, Responsabilidad, Neuroticismo, Apertura a la experiencia |
 | `rasgos` | Los cinco, en el orden de `orden` |
 
-Los percentiles los pone el adaptador en `extras`. La API los calcula para que el adaptador no tenga que saber estadística.
+Los percentiles los pone el adaptador en `extras` del rasgo. La API los calcula para que el adaptador no tenga que saber estadística.
 
 ### 3.4 Errores
 
@@ -172,15 +173,32 @@ def obtener(individuo_id: int) -> dict:
     s = api.predecir_temperamento(individuo_id)
     return {
         # campos del formato común v2, tomados de s
+        "replica": s["replica"],
+        "semilla": s["semilla"],
+        "rasgos": [
+            {
+                "rasgo": r["rasgo"],
+                "nombre": r["nombre"],       # el formato común lo pide por rasgo
+                "unidad": s["escala"],       # escala (nivel persona) se copia a unidad por rasgo
+                "intervalos": r["intervalos"],
+                "extras": {
+                    "percentil_centro": r["percentil_centro"],
+                    "percentil_valor_real": r["percentil_valor_real"],
+                },
+            }
+            for r in s["rasgos"]
+        ],
         "extras": {
-            "percentiles": {r["rasgo"]: {"centro": r["percentil_centro"],
-                                         "valor_real": r["percentil_valor_real"]}
-                            for r in s["rasgos"]},
             "nota_lineas_base": "En Temperamento las dos líneas base dan casi lo mismo, "
                                 "porque el sexo, la edad y la ancestría no tienen efecto simulado.",
         },
     }
 ```
+
+- `nombre` va en el formato común por rasgo (`"Extraversión"`, etc.).
+- `escala` (`"puntaje z"`) se copia a `unidad` en cada rasgo; la API no cambia por esto.
+- Los percentiles pasan a `extras` del rasgo.
+- `replica` y `semilla` quedan como datos de la corrida.
 
 - Si el módulo no se puede importar, el adaptador lo informa con la convención que defina `anima_web` y la pestaña muestra «módulo no disponible».
 - No hace falta una ruta extra `/api/temperamento/<id>/...`: todo entra en el formato común. Si después aparece algo propio (por ejemplo, un gráfico), se agrega.
@@ -194,7 +212,7 @@ def obtener(individuo_id: int) -> dict:
 | Id | Verifica |
 |---|---|
 | API-01 | `personas()` devuelve exactamente los 500 ids de prueba de la cohorte 2.0, ordenados |
-| API-02 | La salida tiene todas las claves de 3.3 y los cinco rasgos en el orden E, O, N, C, A |
+| API-02 | La salida tiene todas las claves de 3.3 y los cinco rasgos en el orden E, O, N, C, A; las claves de nivel son texto y coinciden con `format(nivel, "g")` |
 | API-03 | Los intervalos de la API coinciden exactamente con `intervalos_temperamento.csv` de la réplica 0 (el mismo `lo` y `hi` en los seis niveles) |
 | API-04 | Intervalos anidados: al subir el nivel, `lo` no sube y `hi` no baja |
 | API-05 | `ancho` es el mismo para todas las personas en cada rasgo y nivel (sigma constante) |
@@ -215,7 +233,7 @@ def obtener(individuo_id: int) -> dict:
 
 ## 6. Plan de trabajo
 
-1. **Leer el repo** y responder la sección 7.
+1. **Leer el repo** y responder las preguntas para OpenCode de la sección 7.
 2. **Esqueleto de `api.py`**: `calentar`, `personas` y la preparación con lock, más API-01, API-08 y API-09.
 3. **`predecir_temperamento`**: intervalos, anchos, nivel declarado, orden y percentiles, más API-02 a API-06 y API-10.
 4. **Errores** (API-07) y **medición de tiempos** (API-11).
@@ -224,18 +242,18 @@ def obtener(individuo_id: int) -> dict:
 
 ---
 
-## 7. Preguntas para resolver antes de codificar
+## 7. Preguntas antes de codificar
 
 **Para OpenCode, con el repo a la vista:**
 
 1. ¿`construir_tabla` y los calibradores se pueden reutilizar tal cual desde `calibrar.py`, o hay que extraer una función común para no duplicar código?
 2. ¿Cuánto tarda hoy armar la tabla de la réplica 0 y ajustar los dos calibradores?
-3. ¿Hay alguna dependencia de rutas o archivos (por ejemplo, `outputs/`) que impida importar el módulo desde otro repo?
 
-**Para Audrey** (se le pasan cuando esté `formato.py`):
+**Resueltas por Audrey (11/12, `Respuesta_a_Tomi_formato_API.md`):**
 
-4. Las claves de los niveles en `intervalos` y `ancho`: ¿texto (`"0.9"`) como en su ejemplo, o número?
-5. ¿El formato común acepta `nombre` y `escala` por rasgo, o van en `extras`?
+3. Claves de los niveles en `intervalos` y `ancho`: van como texto y se generan con `format(nivel, "g")` a partir de `P.NIVELES`.
+4. `nombre` y `escala`: el `nombre` va en el formato común por rasgo; la `escala` se copia a `unidad` por rasgo. La API puede seguir mandando `escala` a nivel persona; lo resuelve el adaptador.
+5. Rutas y `data/`: no hace falta mover la carpeta. `config.toml` guarda la ruta a la raíz de cada repo y `anima_web` importa desde ahí.
 
 ---
 
@@ -252,9 +270,13 @@ def obtener(individuo_id: int) -> dict:
 | Ajustes al integrar con la página | 2 a 4 h | Esqueleto |
 | **Total** | **unos 2 días de trabajo** | |
 
-**Fechas propuestas:**
+**Fechas confirmadas (Audrey, 11/12):**
 
-- **E1 a E3 (API, tests y ejemplo): antes del 20/12**, antes del receso. Así Audrey tiene una salida real mientras arma el esqueleto.
-- **E4 y E5 (adaptador): del 4 al 17/1**, como dice el calendario del grupo. Si el esqueleto está antes del 20/12, se puede adelantar.
+- **`api.py` con sus pruebas: del 9 al 15/12.**
+- **Revisión y pruebas completas: del 16 al 18/12.**
+- **Ejemplo real de salida: 18/12.**
+- **Adaptador de Temperamento y su prueba: del 4 al 9/1**, o el 18 o 19/12 si el esqueleto está antes.
+- **Integración con la página: del 11 al 16/1.**
+- **Prototipo congelado: 24/1.**
 
 OpenCode debe confirmar o corregir esta estimación después de leer el repo (paso 1 del plan).

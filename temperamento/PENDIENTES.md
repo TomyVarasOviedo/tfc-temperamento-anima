@@ -1,6 +1,6 @@
 # PENDIENTES · Temperamento
 
-Última revisión: 2026-12-09 · Tarea: cierre de P-002, P-006 y P-007
+Última revisión: 2026-12-14 · Tarea: API de Temperamento para la web
 
 ## Resumen
 
@@ -14,6 +14,12 @@
 | P-006 | Granularidad de la bandera de equivalencia | contradicción documental | No bloqueante | Resuelto | Tomás |
 | P-007 | Cociente de anchos modelo/base no reproduce §13.2 | limitación | No bloqueante | Resuelto | Tomás |
 | P-008 | Bootstrap vectorizado sin reimplementar `compare.delta_r2` | contradicción documental | No bloqueante | Resuelto | Tomás |
+| P-009 | `outputs/` viejo no sirve para API-03 | limitación | No bloqueante | Resuelto | Tomás |
+| P-010 | Anchura constante con igualdad exacta | limitación | No bloqueante | Resuelto | Tomás |
+| P-011 | Límites y `bool` en la validación de ids | dato faltante | No bloqueante | Resuelto | Tomás |
+| P-012 | Caché global mutable en la API | contradicción documental | No bloqueante | Resuelto | Tomás |
+| P-013 | Ruta de `data/` al embeber en `anima_web` | dependencia bloqueada | No bloqueante | Resuelto | Audrey |
+| P-014 | Formato común v2 sin definir | dato faltante | No bloqueante | Resuelto | Audrey |
 
 ## P-001 · Fase 2 sin `calibrar.py` en esta rama
 
@@ -126,3 +132,87 @@
 - **Decide:** Tomás.
 - **Mientras tanto:** no aplica.
 - **Resolución:** 2026-12-07. El responsable pidió optimizar solo `temperamento/`. Se aplicó A: `_delta_r2_boot` reproduce la fórmula de `compare.delta_r2` para una matriz `(B, n)` y `test_delta_r2_boot_coincide_con_compare` verifica total y parcial con tolerancia 1e-12. No se modificó `anima_spine/`.
+
+## P-009 · `outputs/` viejo no sirve para API-03
+
+- **Tipo:** limitación
+- **Severidad:** no bloqueante
+- **Estado:** resuelto
+- **Detectado:** 2026-12-14, fase F1, por el agente
+- **Dónde:** `outputs/intervalos_temperamento.csv`; `docs/API_TEMPERAMENTO.md` §5.1, API-03; `.gitignore`.
+- **Qué pasa:** el CSV local de `outputs/` está generado con una versión anterior: sus rasgos son `extraversion`, `apertura` y `neuroticismo`, no los códigos `E, A, C, N, O` de `parametros.RASGOS`. Además `outputs/` está gitignoreado y no existe en CI. API-03 pide comparar contra ese CSV.
+- **Por qué importa:** un test que dependa de `outputs/` falla en CI o compara nombres incompatibles.
+- **Opciones:** A) comparar contra `cal.predict(df)` recién calculado y contra un CSV regenerado en `tmp_path` con `P.exportar_intervalos` y `P.cargar_intervalos`. B) regenerar `outputs/` antes del test. C) comparar contra el CSV solo si existe y tiene los rasgos del contrato.
+- **Decide:** Tomás.
+- **Mientras tanto:** se aplica A, que no depende de archivos ignorados y verifica el mismo `lo` y `hi`.
+- **Resolución:** 2026-12-14. Tomás aprobó A. `test_API03_intervalos_coinciden_con_csv` compara la API contra `cal.predict(df)` y contra un CSV regenerado en `tmp_path` con `P.exportar_intervalos` y `P.cargar_intervalos`; no depende de `outputs/`.
+
+## P-010 · Anchura constante con igualdad exacta
+
+- **Tipo:** limitación
+- **Severidad:** no bloqueante
+- **Estado:** resuelto
+- **Detectado:** 2026-12-14, fase F1, por el agente
+- **Dónde:** `docs/API_TEMPERAMENTO.md` §5.1, API-05; `anima_spine/calibracion.py:356`.
+- **Qué pasa:** `ancho = hi - lo` se calcula por persona; aunque `sigma` y `qhat` sean constantes por rasgo, la resta en punto flotante difiere hasta del orden de `1e-15` entre personas.
+- **Por qué importa:** API-05 no puede exigir igualdad exacta sin fallar por cancelación.
+- **Opciones:** A) `np.allclose(rtol=1e-12)`. B) calcular el ancho una sola vez por rasgo y nivel con `2 · qhat · sigma`, que no es lo que dice §3.3. C) redondear los anchos.
+- **Decide:** Tomás.
+- **Mientras tanto:** se aplica A; no se ajusta ningún valor del modelo.
+- **Resolución:** 2026-12-14. Se aplicó A: API-05 usa `np.allclose(rtol=1e-12)` sobre los anchos de las 500 personas. No se cambió ningún valor ni tolerancia del modelo.
+
+## P-011 · Límites y `bool` en la validación de ids
+
+- **Tipo:** dato faltante
+- **Severidad:** no bloqueante
+- **Estado:** resuelto
+- **Detectado:** 2026-12-14, fase F1, por el agente
+- **Dónde:** `docs/API_TEMPERAMENTO.md` §3.4; `temperamento/parametros.py:118`.
+- **Qué pasa:** la API cita el rango 1 a 2.000 y los 500 ids de prueba, pero el repo no expone constantes para ellos. Además, en Python `bool` es subclase de `int`, y la especificación no dice si `True` es un id válido.
+- **Por qué importa:** hardcodear 2.000 y 500 duplica datos de la cohorte; aceptar `bool` valida un id que no existe.
+- **Opciones:** A) derivar mínimo, máximo y membresía del `df` de la réplica 0 y rechazar `bool` con `TypeError`. B) agregar constantes nuevas al paquete. C) aceptar `bool` como 1.
+- **Decide:** Tomás.
+- **Mientras tanto:** se aplica A; los mensajes muestran el rango derivado.
+- **Resolución:** 2026-12-14. Tomás aprobó A. `api.py` deriva mínimo y máximo de la tabla de la réplica 0, comprueba membresía en la partición de prueba, rechaza `bool` con `TypeError` y acepta `np.integer`.
+
+## P-012 · Caché global mutable en la API
+
+- **Tipo:** contradicción documental
+- **Severidad:** no bloqueante
+- **Estado:** resuelto
+- **Detectado:** 2026-12-14, fase F1, por el agente
+- **Dónde:** `AGENTS.md` §4.1; `docs/API_TEMPERAMENTO.md` §3.2.
+- **Qué pasa:** AGENTS prohíbe el estado global mutable, pero la API necesita cachear la tabla y los calibradores y protegerlos con un lock para la preparación perezosa.
+- **Por qué importa:** sin caché cada consulta tarda cerca de dos segundos; sin lock dos hilos pueden preparar a la vez.
+- **Opciones:** A) `_Estado` de módulo protegido por `threading.Lock`, como excepción documentada. B) calcular en cada consulta. C) inyectar el estado desde el servidor.
+- **Decide:** Tomás.
+- **Mientras tanto:** se aplica A, con `_reiniciar` privada para las pruebas.
+- **Resolución:** 2026-12-14. Se aplicó A: `_Estado` de módulo protegido por `threading.Lock`; `_reiniciar` privada solo para pruebas. API-09 verifica que 32 llamadas en paralelo preparan una sola vez.
+
+## P-013 · Ruta de `data/` al embeber en `anima_web`
+
+- **Tipo:** dependencia bloqueada
+- **Severidad:** no bloqueante
+- **Estado:** resuelto
+- **Detectado:** 2026-12-08, fase F1, por el agente
+- **Dónde:** `temperamento/parametros.py:118`; `Respuesta_a_Tomi_formato_API.md` §3.
+- **Qué pasa:** la web importa los módulos desde la ruta de cada repo, pero no estaba decidido si `data/cohorte_anima.csv` había que moverlo.
+- **Por qué importa:** `COHORTE` se resuelve junto al paquete `temperamento/`.
+- **Opciones:** A) conservar `data/` junto al paquete. B) copiarla dentro de `anima_web`. C) parametrizar la ruta por variable de entorno.
+- **Decide:** Audrey.
+- **Mientras tanto:** no aplica.
+- **Resolución:** 2026-12-11. Audrey confirmó que `config.toml` guarda la ruta a la raíz de cada repo y la web importa desde ahí; `data/cohorte_anima.csv` queda donde está, sin mover nada.
+
+## P-014 · Formato común v2 sin definir
+
+- **Tipo:** dato faltante
+- **Severidad:** no bloqueante
+- **Estado:** resuelto
+- **Detectado:** 2026-12-08, fase F1, por el agente
+- **Dónde:** `Respuesta_a_Tomi_formato_API.md` §1 y §2; `docs/API_TEMPERAMENTO.md` §3.3.
+- **Qué pasa:** faltaba fijar si las claves de nivel eran texto o número, y dónde van `nombre` y `escala` en el formato común.
+- **Por qué importa:** los tres módulos tienen que generar las mismas claves para que `formato.py` las una.
+- **Opciones:** A) claves de texto con `format(nivel, "g")`, `nombre` por rasgo y `escala` copiada a `unidad` por el adaptador. B) claves numéricas y `nombre`/`escala` en `extras`.
+- **Decide:** Audrey.
+- **Mientras tanto:** no aplica.
+- **Resolución:** 2026-12-11. Audrey fijó claves de texto con `format(nivel, "g")` desde `P.NIVELES`, `nombre` por rasgo y `escala` a nivel persona que el adaptador copia a `unidad` por rasgo. La API no cambia por esto.

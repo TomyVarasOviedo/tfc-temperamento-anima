@@ -24,8 +24,8 @@ Cuando dos fuentes no coinciden, manda la de arriba. Aun así, la contradicción
 
 | Orden | Documento | Qué decide |
 | --- | --- | --- |
-| 1 | Contrato v5 congelado (`Anima_capa_de_calibracion_contrato_v5_congelado.md`) | Interfaz de la capa de calibración |
-| 2 | `CONTRACT.md` | Versión operativa del v5: columnas, validaciones, firmas, tests de la capa, requisitos que Temperamento debe cumplir para entrar a la capa |
+| 1 | Contrato v5.1 congelado (`Anima_capa_de_calibracion_contrato_v5.1_congelado.md`) | Interfaz de la capa de calibración |
+| 2 | `CONTRACT.md` | Versión operativa del v5.1: columnas, validaciones, firmas, tests de la capa, requisitos que Temperamento debe cumplir para entrar a la capa |
 | 3 | Código real de `anima_spine/` (versión vigente, hoy 2.2) y su `README.md` | Nombres, constantes (`NIVELES`, `LINEAS_BASE`, `DOMINIOS`, `CAMPOS_*`, `TOLERANCIA_RECUPERACION`), formato de los archivos exportados |
 | 4 | `MODEL.md` | Modelo de Temperamento: parámetros, simulación, predictores, nulo, tests del módulo |
 | 5 | `TFC-Anima.docx` (documento integrado) | Hipótesis, criterios de validación, decisiones abiertas, cronograma |
